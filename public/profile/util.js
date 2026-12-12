@@ -94,8 +94,9 @@ export function safeUrl(u) {
 
 // Tiny, safe markdown: **bold** *italic* __underline__ ~~strike~~ `code` [text](url), Discord emoji, autolinks.
 export function md(text) {
-  let s = escapeHtml(text);
-  s = s.replace(/&lt;(a?):(\w{2,32}):(\d{15,22})&gt;/g, (_, a, name, id) => `<img class="emoji" alt=":${name}:" title=":${name}:" src="https://cdn.discordapp.com/emojis/${id}.${a ? 'gif' : 'webp'}?size=48">`);
+  const emoji = [];
+  let s = escapeHtml(String(text ?? '').replaceAll('\uE000', ''));
+  s = s.replace(/&lt;(a?):(\w{2,32}):(\d{15,22})&gt;/g, (_, a, name, id) => `\uE000${emoji.push(`<img class="emoji" alt=":${name}:" title=":${name}:" src="https://cdn.discordapp.com/emojis/${id}.${a ? 'gif' : 'webp'}?size=48">`) - 1}\uE000`);
   s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/__([^_\n]+)__/g, '<u>$1</u>');
@@ -106,7 +107,17 @@ export function md(text) {
     const href = safeUrl(url.replace(/&amp;/g, '&'));
     return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${label}</a>` : m;
   });
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, pre, url) => `${pre}<a href="${url}" target="_blank" rel="noopener">${url.replace(/^https?:\/\//, '')}</a>`);
+  // Text only.
+  let inLink = 0;
+  s = s.split(/(<[^>]*>)/).map((part) => {
+    if (part.startsWith('<')) {
+      if (part.startsWith('<a ')) inLink += 1;
+      else if (part === '</a>') inLink -= 1;
+      return part;
+    }
+    if (!inLink) part = part.replace(/(^|[\s(])(https?:\/\/[^\s<)\uE000]+)/g, (m, pre, url) => `${pre}<a href="${url}" target="_blank" rel="noopener">${url.replace(/^https?:\/\//, '')}</a>`);
+    return part.replace(/\uE000(\d+)\uE000/g, (m, i) => emoji[i] ?? '');
+  }).join('');
   return s.replace(/\n/g, '<br>');
 }
 

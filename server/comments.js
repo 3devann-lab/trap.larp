@@ -190,7 +190,7 @@ publicComments.get('/avatar/:sig/:name', wrap(async (req, res) => {
   res.end(buf);
 }));
 
-publicComments.post('/', wrap(async (req, res) => {
+function postGate(req, res, next) {
   // A custom header can't be sent cross-site without a CORS preflight, which this server never
   // allows; the Origin check covers browsers that send it anyway.
   const origin = req.get('origin');
@@ -201,6 +201,11 @@ publicComments.post('/', wrap(async (req, res) => {
   // the database, so the limit also holds across servers.
   const local = allow('comment-post', ip, ...LIMITS.post);
   if (!local.ok) return deny(res, 429, `Too many tries. Wait ${Math.ceil(local.retryIn / 60)} min.`, local.retryIn);
+  next();
+}
+
+publicComments.post('/', postGate, express.json({ limit: '4500kb' }), wrap(async (req, res) => {
+  const ip = ipKey(req.ip);
   const body = req.body || {};
   if (body.homepage) return deny(res, 400, 'Could not post.'); // honeypot field real visitors never see
   if (!tokenOk(body.token, ip)) return deny(res, 400, 'The form expired or was sent too fast. Reload and try again.');

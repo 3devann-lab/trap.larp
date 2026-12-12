@@ -58,6 +58,7 @@ export function createStore() {
     if (key.length >= 2) comments.handles[key] ||= { locked: true, at: c.at, id: c.id, handle: c.username };
   }
   const limits = new Map();
+  let prunedAt = 0;
 
   function flushStats() {
     if (!statsDirty) return;
@@ -288,7 +289,10 @@ export function createStore() {
       if (!rec || now - rec.start >= windowMs) rec = { start: now, n: 0 };
       rec.n += 1;
       limits.set(id, rec);
-      if (limits.size > 20000) for (const [k, r] of limits) if (now - r.start > 864e5) limits.delete(k);
+      if (limits.size > 20000 && now - prunedAt > 10e3) {
+        prunedAt = now;
+        for (const [k, r] of limits) if (now - r.start > 864e5) limits.delete(k);
+      }
       return { ok: rec.n <= max, retryIn: Math.ceil((rec.start + windowMs - now) / 1000) };
     },
   };

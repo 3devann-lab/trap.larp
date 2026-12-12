@@ -4,6 +4,7 @@
 import { ipKey } from './analytics.js';
 
 const hits = new Map();
+let prunedAt = 0;
 
 export function allow(name, key, windowMs, max) {
   const id = `${name}|${key}`;
@@ -12,7 +13,10 @@ export function allow(name, key, windowMs, max) {
   if (!rec || now - rec.start >= windowMs) rec = { start: now, n: 0, windowMs };
   rec.n += 1;
   hits.set(id, rec);
-  if (hits.size > 50000) for (const [k, r] of hits) if (now - r.start >= r.windowMs) hits.delete(k);
+  if (hits.size > 50000 && now - prunedAt > 10e3) {
+    prunedAt = now;
+    for (const [k, r] of hits) if (now - r.start >= r.windowMs) hits.delete(k);
+  }
   return { ok: rec.n <= max, retryIn: Math.max(1, Math.ceil((rec.start + windowMs - now) / 1000)) };
 }
 

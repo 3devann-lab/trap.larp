@@ -108,6 +108,50 @@ export async function createStore() {
     return handlesReady;
   };
 
+  const chunkCache = new Map();
+  const metaCache = new Map();
+  let cachedBytes = 0;
+  const CACHE_BYTES = 64 * 1024 * 1024;
+  const readChunk = (path) => {
+    let hit = chunkCache.get(path);
+    if (hit) {
+      chunkCache.delete(path);
+      chunkCache.set(path, hit);
+      return hit.data;
+    }
+    hit = { size: 0, data: db.get(path).then((doc) => doc?.data) };
+    chunkCache.set(path, hit);
+    hit.data.then((buf) => {
+      if (chunkCache.get(path) !== hit) return;
+      if (!buf) return chunkCache.delete(path);
+      hit.size = buf.length;
+      cachedBytes += buf.length;
+      for (const [k, v] of chunkCache) {
+        if (cachedBytes <= CACHE_BYTES) break;
+        chunkCache.delete(k);
+        cachedBytes -= v.size;
+      }
+    }, () => { if (chunkCache.get(path) === hit) chunkCache.delete(path); });
+    return hit.data;
+  };
+  const readMeta = async (name) => {
+    if (metaCache.has(name)) return metaCache.get(name);
+    const meta = await db.get(`files/${name}`);
+    if (meta) {
+      if (metaCache.size > 1000) metaCache.clear();
+      metaCache.set(name, meta);
+    }
+    return meta;
+  };
+  const forgetFile = (name) => {
+    metaCache.delete(name);
+    for (const [k, v] of chunkCache) {
+      if (!k.startsWith(`files/${name}/`)) continue;
+      chunkCache.delete(k);
+      cachedBytes -= v.size;
+    }
+  };
+
   let prunedOn = '';
   let saltCache = null;
   let secretCache = null;
@@ -222,6 +266,7 @@ export async function createStore() {
 
     async removeFile(name) {
       if (!validName(name)) return;
+      forgetFile(name);
       const meta = await db.get(`files/${name}`);
       if (meta) await removeChunks(name, Math.ceil(meta.size / CHUNK_SIZE), [`files/${name}`]);
     },
@@ -233,7 +278,7 @@ export async function createStore() {
         // The ETag is the file name (files never change), so a revalidation needs no read.
         const etag = `"${name}"`;
         if (req.get('if-none-match') === etag) return res.status(304).set({ ETag: etag, 'Cache-Control': 'public, max-age=31536000, immutable' }).end();
-        const meta = await db.get(`files/${name}`);
+        const meta = await readMeta(name);
         if (!meta) return next();
         const { size } = meta;
         res.set({
@@ -268,7 +313,7 @@ export async function createStore() {
         const first = Math.floor(start / CHUNK_SIZE);
         const last = Math.floor(end / CHUNK_SIZE);
         for (let i = first; i <= last && !res.destroyed; i++) {
-          const data = (await db.get(chunkPath(name, i)))?.data;
+          const data = await readChunk(chunkPath(name, i));
           if (!data) throw new Error(`missing chunk ${i} of ${name}`);
           const from = i === first ? start - i * CHUNK_SIZE : 0;
           const to = i === last ? end - i * CHUNK_SIZE + 1 : data.length;

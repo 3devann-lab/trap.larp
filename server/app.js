@@ -32,11 +32,10 @@ app.use(compression());
 // Public endpoints only take small bodies; the dashboard (settings, imports) and comment
 // pictures get room for more.
 const smallJson = express.json({ limit: '64kb' });
-const commentJson = express.json({ limit: '4500kb' });
 const bigJson = express.json({ limit: '8mb' });
 app.use((req, res, next) => {
-  if (req.path.startsWith('/api/admin/')) return bigJson(req, res, next);
-  if (req.path === '/api/comments' && req.method === 'POST') return commentJson(req, res, next);
+  const p = req.path.toLowerCase();
+  if (p.startsWith('/api/admin/') || (p === '/api/comments' && req.method === 'POST')) return next();
   return smallJson(req, res, next);
 });
 app.use((req, res, next) => {
@@ -212,7 +211,7 @@ app.get(DASHBOARD_PATH, limit('page', 60e3, 120), (req, res) => {
 });
 
 const admin = express.Router();
-admin.use(requireAuth);
+admin.use(requireAuth, bigJson);
 
 // Replaces the signing key, so every login cookie, on every device, stops working.
 admin.post('/sessions/revoke', wrap(signOutEverywhere));
