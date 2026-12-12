@@ -1,6 +1,7 @@
 // Discord data helpers. Live presence comes from Lanyard straight in the browser;
 // the server proxies and caches profile details, invites and app icons.
 import { profileEffects } from '@discord-user-card/profile-effects';
+import { allow } from './limits.js';
 
 const UA = 'trap.larp (self-hosted bio page)';
 const cache = new Map();
@@ -118,6 +119,7 @@ export function getInvite(code) {
 export function getAppIcon(appId) {
   if (!isSnowflake(appId)) return Promise.resolve(null);
   return cached(`app:${appId}`, 24 * 3600_000, async () => {
+    if (!allow('discord-app', 'all', 60e3, 60).ok) throw new Error('Busy');
     const d = await getJson(`https://discord.com/api/v10/applications/${appId}/rpc`);
     return d.icon ? `https://cdn.discordapp.com/app-icons/${appId}/${d.icon}.png?size=128` : null;
   });

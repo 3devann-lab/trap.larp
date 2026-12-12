@@ -293,7 +293,8 @@ function buildBadges(cfg) {
   if (cfg.discord.showBadges && p?.badges?.length) {
     for (const b of p.badges) {
       const img = h('img', { src: badgeIconUrl(b.icon), alt: b.description, loading: 'lazy' });
-      out.push(b.link ? h('a', { class: 'badge discord-badge', href: b.link, target: '_blank', rel: 'noopener', 'data-tip': b.description }, img) : h('span', { class: 'badge discord-badge', 'data-tip': b.description }, img));
+      const link = safeUrl(b.link);
+      out.push(link ? h('a', { class: 'badge discord-badge', href: link, target: '_blank', rel: 'noopener', 'data-tip': b.description }, img) : h('span', { class: 'badge discord-badge', 'data-tip': b.description }, img));
     }
   }
   for (const b of cfg.badges.items || []) {

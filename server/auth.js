@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { DASHBOARD_PASSWORD, SESSION_SECRET, SESSION_DAYS, USE_VERCEL } from './env.js';
 import { store } from './store/index.js';
 import { ipKey } from './analytics.js';
+import { allow } from './limits.js';
 
 const COOKIE = 'tl_session';
 
@@ -50,7 +51,8 @@ export function parseCookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* bad */ }
   }
   return out;
 }
@@ -91,15 +93,24 @@ const WINDOW = 15 * 60 * 1000;
 const PER_IP = 8;
 const SITE_WIDE = 100;
 const minutes = (seconds) => Math.max(1, Math.ceil(seconds / 60));
+let siteLockedUntil = 0;
 
 export async function login(req, res) {
   if (!DASHBOARD_PASSWORD) {
     return res.status(503).json({ error: `DASHBOARD_PASSWORD is not set on the server. Add it in your ${USE_VERCEL ? 'Vercel' : 'Railway'} variables and redeploy.` });
   }
-  const mine = await store.hit('login', ipKey(req.ip) || 'unknown', WINDOW, PER_IP);
+  const ip = ipKey(req.ip) || 'unknown';
+  const busy = (s) => res.status(429).json({ error: `Too many sign-in attempts on this site right now. Try again in ${minutes(s)} min.` });
+  if (siteLockedUntil > Date.now()) return busy((siteLockedUntil - Date.now()) / 1000);
+  const local = allow('login-ip', ip, WINDOW, PER_IP);
+  if (!local.ok) return res.status(429).json({ error: `Too many attempts. Try again in ${minutes(local.retryIn)} min.` });
+  const mine = await store.hit('login', ip, WINDOW, PER_IP);
   if (!mine.ok) return res.status(429).json({ error: `Too many attempts. Try again in ${minutes(mine.retryIn)} min.` });
   const all = await store.hit('login-all', 'all', WINDOW, SITE_WIDE);
-  if (!all.ok) return res.status(429).json({ error: `Too many sign-in attempts on this site right now. Try again in ${minutes(all.retryIn)} min.` });
+  if (!all.ok) {
+    siteLockedUntil = Date.now() + all.retryIn * 1000;
+    return busy(all.retryIn);
+  }
   const given = sha(req.body?.password ?? '');
   if (!crypto.timingSafeEqual(given, sha(DASHBOARD_PASSWORD))) return res.status(401).json({ error: 'Wrong password.' });
   // Sign with the newest key, in case "Sign out everywhere" was used on another server.
